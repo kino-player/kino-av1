@@ -105,7 +105,7 @@ module Kino::AV1
       end
 
       def self.new(data : Bytes)
-        new(IO::Memory.new(data, writable: false))
+        new(IO::Memory.new(data, false))
       end
 
       def next_frame : Frame?
