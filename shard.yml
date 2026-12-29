@@ -1,0 +1,16 @@
+name: kino-av1
+version: 0.1.0
+
+authors:
+  - Stephen Belanger <admin@stephenbelanger.com>
+
+description: AV1 OBU bitstream, Sequence Header, Frame Header, av1C, and IVF parser with hardware-accelerated decoding via kino-hw
+
+crystal: ">= 1.19.1"
+
+license: MIT
+
+dependencies:
+  kino-hw:
+    github: kino-cr/kino-hw
+    branch: main
