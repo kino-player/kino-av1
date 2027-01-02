@@ -423,7 +423,7 @@ module Kino::AV1
     ]
 
     # AV1 Spec Section 8.3.2: get_txb_skip_context (0..12)
-    private def self.get_txb_skip_context(tx_size : Int32, bsize : Int32, plane : Int32, above_ctx : Int32, left_ctx : Int32) : Int32
+    def self.get_txb_skip_context(tx_size : Int32, bsize : Int32, plane : Int32, above_ctx : Int32, left_ctx : Int32) : Int32
       if plane == 0
         bw = BLOCK_WIDTH[bsize]
         bh = BLOCK_HEIGHT[bsize]
@@ -448,7 +448,7 @@ module Kino::AV1
 
     # AV1 Spec Section 8.3.2: coeff_base_eob context (0..3)
     @[AlwaysInline]
-    private def self.get_eob_base_context(c : Int32, area : Int32) : Int32
+    def self.get_eob_base_context(c : Int32, area : Int32) : Int32
       return 0 if c == 0
       return 1 if c <= (area >> 3)
       return 2 if c <= (area >> 2)
@@ -457,7 +457,7 @@ module Kino::AV1
 
     # AV1 Spec Section 8.3.2: coeff_base context (2D: 0..25, 1D: 0..14)
     @[AlwaysInline]
-    private def self.get_base_context(levels : Pointer(UInt8), stride : Int32, row : Int32, col : Int32, tx_class : Int32, shape : Int32) : Int32
+    def self.get_base_context(levels : Pointer(UInt8), stride : Int32, row : Int32, col : Int32, tx_class : Int32, shape : Int32) : Int32
       return 0 if row == 0 && col == 0 && tx_class == TX_CLASS_2D
 
       base = row * stride + col
@@ -495,7 +495,7 @@ module Kino::AV1
 
     # AV1 Spec Section 8.3.2: coeff_br context (0..20)
     @[AlwaysInline]
-    private def self.get_br_context(levels : Pointer(UInt8), stride : Int32, row : Int32, col : Int32, tx_class : Int32) : Int32
+    def self.get_br_context(levels : Pointer(UInt8), stride : Int32, row : Int32, col : Int32, tx_class : Int32) : Int32
       base = row * stride + col
       mag = if tx_class == TX_CLASS_2D
               levels[base + 1].to_i32 +
@@ -529,7 +529,7 @@ module Kino::AV1
 
     # AV1 Spec Section 8.3.2: dc_sign context (0..2)
     @[AlwaysInline]
-    private def self.get_dc_sign_context(above_dc_sign : Int32, left_dc_sign : Int32) : Int32
+    def self.get_dc_sign_context(above_dc_sign : Int32, left_dc_sign : Int32) : Int32
       dc_sign = above_dc_sign + left_dc_sign
       dc_sign < 0 ? 1 : (dc_sign > 0 ? 2 : 0)
     end

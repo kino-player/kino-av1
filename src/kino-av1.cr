@@ -6,6 +6,7 @@ require "./kino-av1/sequence_header"
 require "./kino-av1/frame_header"
 require "./kino-av1/full_frame_header"
 require "./kino-av1/symbol_decoder"
+require "./kino-av1/symbol_encoder"
 require "./kino-av1/cdf_tables"
 require "./kino-av1/cdf_context"
 require "./kino-av1/transforms"
@@ -22,6 +23,8 @@ require "./kino-av1/software_decoder"
 require "./kino-av1/av1c"
 require "./kino-av1/ivf"
 require "./kino-av1/decoder"
+require "./kino-av1/software_encoder"
+require "./kino-av1/encoder"
 
 module Kino
   module AV1
