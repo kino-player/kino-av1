@@ -1,6 +1,6 @@
 # kino-av1
 
-Pure-Crystal AV1 OBU bitstream, Sequence Header, Frame Header, `av1C`, and IVF (`DKIF`/`AV01`) parser with hardware-accelerated decoding via [`kino-hw`](https://github.com/garnet-engine/kino-hw).
+Pure-Crystal AV1 OBU bitstream, Sequence Header, Frame Header, `av1C`, IVF (`DKIF`/`AV01`) parser, and Main profile (8-bit 4:2:0) software video decoder, with optional hardware-accelerated decoding via [`kino-hw`](https://github.com/kino-player/kino-hw).
 
 ## Features
 
@@ -9,7 +9,7 @@ Pure-Crystal AV1 OBU bitstream, Sequence Header, Frame Header, `av1C`, and IVF (
 - **Frame Header Parser** (`Kino::AV1::FrameHeader`): Fast parsing of `OBU_FRAME` / `OBU_FRAME_HEADER` frame type (`KeyFrame`, `InterFrame`, `IntraOnlyFrame`, `SwitchFrame`), `show_existing_frame`, and `show_frame`.
 - **`av1C` Codec Configuration** (`Kino::AV1::AV1C`): Parse and serialize ISO BMFF / Matroska `av1C` boxes, and synthesize `av1C` directly from a raw `OBU_SEQUENCE_HEADER` or OBU bitstream.
 - **IVF Container** (`Kino::AV1::IVF`): Read and write `DKIF` / `AV01` IVF streams.
-- **Hardware Decoder** (`Kino::AV1::Decoder`): Delegates AV1 decoding to `Kino::HW::VideoDecoder` (`av01`) with automatic `SequenceHeader` extraction and `av1C` synthesis when `codec_config` is omitted.
+- **Software & Hardware Decoder** (`Kino::AV1::Decoder`): Pure-Crystal AV1 Main profile (8-bit 4:2:0) software decoder (multi-symbol EC range decoding, CDF adaptation, superblock partitioning, intra/inter/compound prediction, 4×4–64×64 DCT/ADST/FLIPADST/IDTX transforms, deblocking, CDEF) with optional hardware acceleration via `Kino::HW::VideoDecoder` (`av01`) and automatic fallback when hardware decoding is unavailable or `hardware: false`.
 
 ## Usage
 
