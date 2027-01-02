@@ -15,6 +15,7 @@ module Kino::AV1
 
     @hardware : Bool
     @hw_decoder : Kino::HW::VideoDecoder? = nil
+    @sw_decoder : SoftwareDecoder? = nil
 
     def initialize(
       codec_config : Bytes = Bytes.empty,
@@ -48,21 +49,25 @@ module Kino::AV1
 
       is_keyframe = keyframe.nil? ? OBU.keyframe?(obus, @sequence_header) : keyframe
 
-      ensure_hw_decoder!
-
-      hw = @hw_decoder
-      raise Error.new("AV1 hardware decoding is unavailable") unless hw
-
-      begin
-        hw.decode_sample(data, pts: pts, duration: duration, index: index, keyframe: is_keyframe)
-      rescue ex : Kino::Video::Error
-        raise Error.new("AV1 hardware decode failed: #{ex.message}", cause: ex)
+      if use_hardware?
+        ensure_hw_decoder!
+        hw = @hw_decoder
+        raise Error.new("AV1 hardware decoding is unavailable") unless hw
+        begin
+          return hw.decode_sample(data, pts: pts, duration: duration, index: index, keyframe: is_keyframe)
+        rescue ex : Kino::Video::Error
+          raise Error.new("AV1 hardware decode failed: #{ex.message}", cause: ex)
+        end
       end
+
+      sw = ensure_sw_decoder!
+      sw.decode_obus(obus, pts: pts, duration: duration, index: index, keyframe: is_keyframe)
     end
 
     def reset : Nil
       raise Error.new("AV1 Decoder is closed") if @closed
       close_hw_decoder!
+      @sw_decoder.try(&.reset)
       try_open_hw_decoder! if ready_for_hw_decoder?
     end
 
@@ -70,6 +75,7 @@ module Kino::AV1
       return if @closed
       @closed = true
       close_hw_decoder!
+      @sw_decoder = nil
     end
 
     def finalize
@@ -105,6 +111,17 @@ module Kino::AV1
       @bit_depth = seq.bit_depth
       @width = seq.max_frame_width if @width <= 0 || @width != seq.max_frame_width
       @height = seq.max_frame_height if @height <= 0 || @height != seq.max_frame_height
+    end
+
+    private def use_hardware? : Bool
+      @hardware && Kino::HW.decode_supported?("av01")
+    end
+
+    private def ensure_sw_decoder! : SoftwareDecoder
+      if sw = @sw_decoder
+        return sw
+      end
+      @sw_decoder = SoftwareDecoder.new(@sequence_header)
     end
 
     private def ready_for_hw_decoder? : Bool

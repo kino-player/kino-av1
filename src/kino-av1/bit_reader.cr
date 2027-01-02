@@ -83,5 +83,37 @@ module Kino::AV1
       rem = @bit_pos & 7
       @bit_pos += (8 - rem) if rem != 0
     end
+
+    def byte_pos : Int32
+      @bit_pos >> 3
+    end
+
+    # AV1 Spec Section 4.10.6: su(n) — signed integer using n bits.
+    def read_su(n : Int32) : Int32
+      value = read_bits(n).to_i32
+      sign_mask = 1 << (n - 1)
+      (value & sign_mask) != 0 ? (value - (sign_mask << 1)) : value
+    end
+
+    # AV1 Spec Section 4.10.7: ns(n) — non-symmetric unsigned integer in 0...n.
+    def read_ns(n : Int32) : UInt32
+      return 0_u32 if n <= 1
+      w = (n.bit_length)
+      m = (1 << w) - n
+      v = read_bits(w - 1)
+      return v if v < m.to_u32
+      extra_bit = read_bit
+      (v << 1) - m.to_u32 + extra_bit
+    end
+
+    # AV1 Spec Section 4.10.4: le(n) — little-endian unsigned integer of n bytes.
+    def read_le(n : Int32) : UInt32
+      t = 0_u32
+      n.times do |i|
+        byte = read_bits(8)
+        t |= (byte << (i * 8))
+      end
+      t
+    end
   end
 end

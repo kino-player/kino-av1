@@ -148,7 +148,7 @@ private def ffmpeg_svtav1_available? : Bool
   status.success? && stdout.to_s.includes?("libsvtav1")
 end
 
-private def encode_svtav1_ivf(width : Int32, height : Int32, frames : Int32, pix_fmt : String = "yuv420p") : Bytes
+private def encode_svtav1_ivf(width : Int32, height : Int32, frames : Int32, pix_fmt : String = "yuv420p", preset : Int32 = 12) : Bytes
   tmp = File.tempname("kino_av1_test", ".ivf")
   begin
     args = [
@@ -157,7 +157,7 @@ private def encode_svtav1_ivf(width : Int32, height : Int32, frames : Int32, pix
       "-frames:v", frames.to_s,
       "-pix_fmt", pix_fmt,
       "-c:v", "libsvtav1",
-      "-preset", "12",
+      "-preset", preset.to_s,
       "-f", "ivf",
       tmp,
     ]
@@ -168,6 +168,40 @@ private def encode_svtav1_ivf(width : Int32, height : Int32, frames : Int32, pix
   ensure
     File.delete?(tmp)
   end
+end
+
+private def decode_reference_yuv420p(ivf_bytes : Bytes) : Bytes
+  tmp_in = File.tempname("kino_av1_ref_in", ".ivf")
+  tmp_out = File.tempname("kino_av1_ref_out", ".raw")
+  begin
+    File.write(tmp_in, ivf_bytes)
+    args = [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-i", tmp_in,
+      "-f", "rawvideo", "-pix_fmt", "yuv420p",
+      tmp_out,
+    ]
+    err = IO::Memory.new
+    status = Process.run("/opt/homebrew/bin/ffmpeg", args, output: Process::Redirect::Close, error: err)
+    raise "ffmpeg reference decode failed: #{err}" unless status.success?
+    File.read(tmp_out).to_slice
+  ensure
+    File.delete?(tmp_in)
+    File.delete?(tmp_out)
+  end
+end
+
+private def plane_psnr(a : Bytes, a_stride : Int32, b : Bytes, b_stride : Int32, width : Int32, height : Int32) : Float64
+  mse = 0.0
+  height.times do |y|
+    width.times do |x|
+      d = a[y * a_stride + x].to_i32 - b[y * b_stride + x].to_i32
+      mse += (d * d).to_f64
+    end
+  end
+  mse /= (width * height).to_f64
+  return 99.99 if mse == 0.0
+  10.0 * Math.log10(255.0 * 255.0 / mse)
 end
 
 describe Kino::AV1 do
@@ -512,7 +546,7 @@ describe Kino::AV1 do
   end
 
   describe Kino::AV1::Decoder do
-    it "extracts metadata from av1C and raises clearly when hardware is disabled" do
+    it "extracts metadata from av1C and uses pure-Crystal software decoder when hardware is disabled" do
       seq_payload = build_synthetic_seq_header(width: 320, height: 180, high_bitdepth: true)
       seq_obu = Kino::AV1::OBU.build(Kino::AV1::OBUType::SequenceHeader, seq_payload)
       av1c = Kino::AV1::AV1C.from_bitstream(seq_obu).not_nil!.to_bytes
@@ -526,9 +560,8 @@ describe Kino::AV1 do
       decoder.sequence_header.should_not be_nil
       decoder.closed?.should be_false
 
-      expect_raises(Kino::AV1::Error, /hardware/i) do
-        decoder.decode_packet(seq_obu)
-      end
+      # Sequence-header-only packet returns nil (no displayable frame OBU)
+      decoder.decode_packet(seq_obu).should be_nil
 
       decoder.close
       decoder.closed?.should be_true
@@ -599,19 +632,93 @@ describe Kino::AV1 do
         decoder.reset
         decoder.closed?.should be_false
       else
-        decoder.hardware_active?.should be_false
-        expect_raises(Kino::AV1::Error, /not supported/i) do
-          decoder.decode_packet(frames8[0].data)
+        decoded_count = 0
+        frames8.each_with_index do |ivf_frame, idx|
+          if frame = decoder.decode_packet(ivf_frame.data, pts: ivf_frame.pts_seconds(reader8.header), index: idx)
+            frame.width.should eq(160)
+            frame.height.should eq(120)
+            frame.pixel_format.should eq(Kino::Video::PixelFormat::I420)
+            decoded_count += 1
+          end
         end
-        # Even when HW decode is unavailable, SequenceHeader & av1C were extracted from the packet
+        decoder.hardware_active?.should be_false
         decoder.width.should eq(160)
         decoder.height.should eq(120)
         decoder.bit_depth.should eq(8)
         decoder.sequence_header.should_not be_nil
         decoder.codec_config.should_not be_empty
+        decoded_count.should eq(6)
       end
       decoder.close
       decoder.closed?.should be_true
+    end
+
+    it "decodes 8-bit 4:2:0 Main profile AV1 streams in pure Crystal (hardware: false) matching ffmpeg reference" do
+      next unless ffmpeg_svtav1_available?
+
+      width = 320
+      height = 240
+      num_frames = 25
+      ivf_bytes = encode_svtav1_ivf(width, height, num_frames, "yuv420p", preset: 8)
+      ref_raw = decode_reference_yuv420p(ivf_bytes)
+
+      reader = Kino::AV1::IVF::Reader.new(ivf_bytes)
+      ivf_frames = reader.read_all
+      ivf_frames.size.should eq(num_frames)
+
+      decoder = Kino::AV1::Decoder.new(hardware: false)
+      decoder.hardware_active?.should be_false
+
+      y_sz = width * height
+      uv_sz = (width // 2) * (height // 2)
+      frame_sz = y_sz + uv_sz * 2
+
+      decoded_frames = [] of Kino::Video::Frame
+      ivf_frames.each_with_index do |ivf_frame, idx|
+        if frame = decoder.decode_packet(ivf_frame.data, pts: ivf_frame.pts_seconds(reader.header), index: idx)
+          frame.width.should eq(width)
+          frame.height.should eq(height)
+          frame.pixel_format.should eq(Kino::Video::PixelFormat::I420)
+          decoded_frames << frame
+        end
+      end
+
+      decoded_frames.size.should eq(num_frames)
+      decoder.hardware_active?.should be_false
+      decoder.width.should eq(width)
+      decoder.height.should eq(height)
+      decoder.bit_depth.should eq(8)
+
+      decoded_frames.each_with_index do |frame, i|
+        ref_y = ref_raw[i * frame_sz, y_sz]
+        ref_u = ref_raw[i * frame_sz + y_sz, uv_sz]
+        ref_v = ref_raw[i * frame_sz + y_sz + uv_sz, uv_sz]
+
+        plane_psnr(frame.planes[0], frame.strides[0], ref_y, width, width, height).should be >= 38.0
+        plane_psnr(frame.planes[1], frame.strides[1], ref_u, width // 2, width // 2, height // 2).should be >= 38.0
+        plane_psnr(frame.planes[2], frame.strides[2], ref_v, width // 2, width // 2, height // 2).should be >= 38.0
+      end
+
+      # Verify reset cleanly re-decodes frame 0 identically
+      decoder.reset
+      first_again = decoder.decode_packet(ivf_frames[0].data).not_nil!
+      first_again.planes.should eq(decoded_frames[0].planes)
+
+      decoder.close
+      decoder.closed?.should be_true
+    end
+
+    it "raises a clear error when software decoding unsupported 10-bit streams" do
+      next unless ffmpeg_svtav1_available?
+
+      ivf_10bit = encode_svtav1_ivf(160, 120, 1, "yuv420p10le")
+      frames10 = Kino::AV1::IVF::Reader.new(ivf_10bit).read_all
+
+      decoder = Kino::AV1::Decoder.new(hardware: false)
+      expect_raises(Kino::AV1::Error, /8-bit 4:2:0/) do
+        decoder.decode_packet(frames10[0].data)
+      end
+      decoder.close
     end
   end
 end
