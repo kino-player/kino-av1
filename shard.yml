@@ -12,5 +12,5 @@ license: MIT
 
 dependencies:
   kino-hw:
-    github: kino-cr/kino-hw
+    github: kino-player/kino-hw
     branch: main
