@@ -786,4 +786,31 @@ describe Kino::AV1 do
       err_dec.not_nil!.closed?.should be_true
     end
   end
+
+  describe "Kino::AV1::Encoder.open" do
+    it "supports block-scoped .open with auto-close and return value" do
+      captured : Kino::AV1::Encoder? = nil
+      ret = Kino::AV1::Encoder.open(64, 64, hardware: false) do |enc|
+        captured = enc
+        enc.closed?.should be_false
+        :av1_enc_ok
+      end
+      ret.should eq(:av1_enc_ok)
+      captured.not_nil!.closed?.should be_true
+
+      Kino::AV1::Encoder.open(64, 64, hardware: false) do |enc|
+        enc.close
+        enc.closed?.should be_true
+      end
+
+      err_enc : Kino::AV1::Encoder? = nil
+      expect_raises(Exception, "boom") do
+        Kino::AV1::Encoder.open(64, 64, hardware: false) do |enc|
+          err_enc = enc
+          raise "boom"
+        end
+      end
+      err_enc.not_nil!.closed?.should be_true
+    end
+  end
 end

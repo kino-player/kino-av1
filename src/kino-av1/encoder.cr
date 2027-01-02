@@ -41,6 +41,15 @@ module Kino::AV1
       @hardware_accelerated = false
     end
 
+    def self.open(*args, **kwargs, &)
+      encoder = new(*args, **kwargs)
+      begin
+        yield encoder
+      ensure
+        encoder.close
+      end
+    end
+
     def av1c_config : Bytes
       if hw = @hw_encoder
         hw.av1c_config
