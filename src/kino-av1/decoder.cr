@@ -29,6 +29,15 @@ module Kino::AV1
       try_open_hw_decoder! if ready_for_hw_decoder?
     end
 
+    def self.open(*args, **kwargs, &)
+      decoder = new(*args, **kwargs)
+      begin
+        yield decoder
+      ensure
+        decoder.close
+      end
+    end
+
     def hardware_active? : Bool
       !@hw_decoder.nil?
     end

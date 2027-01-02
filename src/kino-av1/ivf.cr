@@ -143,6 +143,7 @@ module Kino::AV1
     class Writer
       getter header : Header
       getter frames_written : UInt32 = 0_u32
+      getter? finished : Bool = false
 
       @io : IO
       @header_pos : Int64?
@@ -169,6 +170,13 @@ module Kino::AV1
         @io.write(@header.to_bytes)
       end
 
+      def self.open(*args, **kwargs, &)
+        writer = new(*args, **kwargs)
+        result = yield writer
+        writer.finish
+        result
+      end
+
       def write_frame(data : Bytes, pts : UInt64 = @frames_written.to_u64) : Nil
         hdr = Bytes.new(12)
         IO::ByteFormat::LittleEndian.encode(data.size.to_u32, hdr[0, 4])
@@ -179,6 +187,8 @@ module Kino::AV1
       end
 
       def finish : Nil
+        return if @finished
+        @finished = true
         if pos = @header_pos
           io = @io
           if io.responds_to?(:pos=)

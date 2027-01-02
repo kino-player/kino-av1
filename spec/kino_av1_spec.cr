@@ -543,6 +543,44 @@ describe Kino::AV1 do
         Kino::AV1::IVF::Header.parse(Bytes.new(32, 0_u8))
       end
     end
+
+    it "supports block-scoped Writer.open with idempotent auto-finish and return value" do
+      io = IO::Memory.new
+      captured : Kino::AV1::IVF::Writer? = nil
+      ret = Kino::AV1::IVF::Writer.open(io, 320, 240, timebase_den: 30_u32, timebase_num: 1_u32) do |writer|
+        captured = writer
+        writer.finished?.should be_false
+        writer.write_frame(Bytes[0x12_u8, 0x00_u8], pts: 0_u64)
+        writer.write_frame(Bytes[0x32_u8, 0x01_u8], pts: 1_u64)
+        :ivf_ok
+      end
+      ret.should eq(:ivf_ok)
+      captured.not_nil!.finished?.should be_true
+
+      reader = Kino::AV1::IVF::Reader.new(io.to_slice)
+      reader.header.frame_count.should eq(2_u32)
+      reader.read_all.size.should eq(2)
+
+      # Manual finish inside block is idempotent
+      io2 = IO::Memory.new
+      Kino::AV1::IVF::Writer.open(io2, 160, 120) do |writer|
+        writer.write_frame(Bytes[0x12_u8], pts: 0_u64)
+        writer.finish
+        writer.finished?.should be_true
+      end
+      Kino::AV1::IVF::Reader.new(io2.to_slice).header.frame_count.should eq(1_u32)
+
+      # Exception does not call finish
+      err_writer : Kino::AV1::IVF::Writer? = nil
+      expect_raises(Exception, "boom") do
+        Kino::AV1::IVF::Writer.open(IO::Memory.new, 160, 120) do |writer|
+          err_writer = writer
+          writer.write_frame(Bytes[0x12_u8], pts: 0_u64)
+          raise "boom"
+        end
+      end
+      err_writer.not_nil!.finished?.should be_false
+    end
   end
 
   describe Kino::AV1::Decoder do
@@ -719,6 +757,33 @@ describe Kino::AV1 do
         decoder.decode_packet(frames10[0].data)
       end
       decoder.close
+    end
+
+    it "supports block-scoped .open with auto-close and return value" do
+      captured : Kino::AV1::Decoder? = nil
+      ret = Kino::AV1::Decoder.open(hardware: false) do |dec|
+        captured = dec
+        dec.closed?.should be_false
+        :av1_ok
+      end
+      ret.should eq(:av1_ok)
+      captured.not_nil!.closed?.should be_true
+
+      # Manual close inside block is safely idempotent
+      Kino::AV1::Decoder.open(hardware: false) do |dec|
+        dec.close
+        dec.closed?.should be_true
+      end
+
+      # Closes on exception
+      err_dec : Kino::AV1::Decoder? = nil
+      expect_raises(Exception, "boom") do
+        Kino::AV1::Decoder.open(hardware: false) do |dec|
+          err_dec = dec
+          raise "boom"
+        end
+      end
+      err_dec.not_nil!.closed?.should be_true
     end
   end
 end
